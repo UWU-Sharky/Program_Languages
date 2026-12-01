@@ -6,7 +6,7 @@
 
 - **Python 3.15** (строго `3.15.*`)
 - Пакетный менеджер **uv** (`https://docs.astral.sh/uv/`)
-- Для кириллицы в PDF: системный шрифт `DejaVuSans.ttf` / `Arial.ttf` (или положите `DejaVuSans.ttf` в корень проекта)
+- Для кириллицы в PDF: системный шрифт `DejaVuSans.ttf` / `Arial.ttf`
 
 ## Установка и запуск
 
