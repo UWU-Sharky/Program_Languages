@@ -1,0 +1,10 @@
+[project]
+name = "pdf-template-service"
+version = "0.1.0"
+description = "Минималистичный сервис генерации PDF из HTML-шаблонов с t-strings (Python 3.15)"
+readme = "README.md"
+requires-python = "==3.15.*"
+dependencies = [
+    "fastapi[standard]>=0.115",
+    "xhtml2pdf>=0.2.17",
+]

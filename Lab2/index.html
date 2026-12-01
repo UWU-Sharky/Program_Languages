@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Template Service</title>
+  <link href="https://cdn.jsdelivr.net/npm/quill@2/dist/quill.snow.css" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #1f2937; }
+    header { background: #111827; color: #fff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+    .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; height: calc(100vh - 48px); }
+    .panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, button { padding: 7px 10px; border-radius: 6px; border: 1px solid #d1d5db; font-size: 13px; }
+    input[type="text"] { flex: 1; min-width: 140px; }
+    button { background: #2563eb; color: #fff; border: none; cursor: pointer; font-weight: 500; }
+    button:hover { background: #1d4ed8; }
+    button.sec { background: #4b5563; }
+    button.sec:hover { background: #374151; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    button.ghost { background: #e5e7eb; color: #111827; }
+    #editor-wrap { display: flex; flex-direction: column; flex: 1; min-height: 220px; }
+    #editor { flex: 1; overflow-y: auto; font-size: 14px; }
+    .fields-box { border-top: 1px solid #e5e7eb; padding-top: 10px; max-height: 170px; overflow-y: auto; }
+    .field-item { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .field-item label { font-family: monospace; font-size: 12px; color: #374151; }
+    .tabs { display: flex; gap: 8px; align-items: center; }
+    .tabs button.active { background: #111827; color: #fff; }
+    iframe { flex: 1; width: 100%; border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; }
+    .status { font-size: 12px; color: #6b7280; margin-left: auto; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; height: auto; } iframe { min-height: 450px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PDF Generator &bull; Python 3.15 t-strings</h1>
+    <span id="status" class="status">Готов к работе</span>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <div class="row">
+        <select id="tpl-select"></select>
+        <button id="btn-new" class="sec">+ Новый</button>
+        <button id="btn-save">Сохранить</button>
+        <button id="btn-del" class="danger">Удалить</button>
+      </div>
+      <div class="row">
+        <input id="tpl-name" type="text" placeholder="Название шаблона" />
+        <button id="btn-marker" class="ghost">+ Маркер {value}</button>
+      </div>
+      <div id="editor-wrap">
+        <div id="editor"></div>
+      </div>
+      <div class="fields-box">
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Параметры подстановки:</div>
+        <div id="fields-list"></div>
+      </div>
+      <div class="row">
+        <button id="btn-preview" class="sec">HTML Превью</button>
+        <button id="btn-render">Сгенерировать PDF</button>
+        <a id="download-link" style="display:none;font-size:13px;color:#2563eb;font-weight:600;" download="document.pdf">Скачать PDF</a>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="tabs">
+        <button id="tab-pdf" class="ghost active">PDF Документ</button>
+        <button id="tab-html" class="ghost">HTML Превью</button>
+      </div>
+      <iframe id="pdf-frame" title="PDF Viewer"></iframe>
+      <iframe id="html-frame" title="HTML Preview" style="display:none;"></iframe>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/quill@2/dist/quill.js"></script>
+  <script>
+    const quill = new Quill("#editor", {
+      theme: "snow",
+      modules: {
+        toolbar: [
+          [{ header: [1, 2, 3, false] }],
+          ["bold", "italic", "underline", "strike"],
+          [{ align: [] }],
+          [{ list: "ordered" }, { list: "bullet" }],
+          ["clean"]
+        ]
+      }
+    });
+
+    const el = (id) => document.getElementById(id);
+    const tplSelect = el("tpl-select");
+    const tplName = el("tpl-name");
+    const fieldsList = el("fields-list");
+    const pdfFrame = el("pdf-frame");
+    const htmlFrame = el("html-frame");
+    const downloadLink = el("download-link");
+    const statusEl = el("status");
+
+    let currentId = null;
+    let pdfBlobUrl = null;
+    const fieldValues = { num: "2026-001", client: "ООО Вектор", amount: "15400.5" };
+
+    const setStatus = (msg) => { statusEl.textContent = msg; };
+
+    function extractFields(html) {
+      const rx = /\{([a-zA-Z_]\w*)(?:![ars])?(?::[^};\s]+)?\}/g;
+      const found = new Set();
+      let m;
+      while ((m = rx.exec(html)) !== null) found.add(m[1]);
+      return [...found];
+    }
+
+    function renderFieldsInputs() {
+      const fields = extractFields(quill.getSemanticHTML());
+      fieldsList.innerHTML = "";
+      if (!fields.length) {
+        fieldsList.innerHTML = '<div style="font-size:12px;color:#9ca3af;">Добавьте маркеры вида {name} в текст шаблона</div>';
+        return;
+      }
+      fields.forEach((f) => {
+        const row = document.createElement("div");
+        row.className = "field-item";
+        const lbl = document.createElement("label");
+        lbl.textContent = `{${f}}`;
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.value = fieldValues[f] ?? "";
+        inp.placeholder = `Значение для ${f}`;
+        inp.addEventListener("input", () => { fieldValues[f] = inp.value; });
+        row.append(lbl, inp);
+        fieldsList.append(row);
+      });
+    }
+
+    function collectParams() {
+      const params = {};
+      extractFields(quill.getSemanticHTML()).forEach((f) => {
+        params[f] = fieldValues[f] ?? "";
+      });
+      return params;
+    }
+
+    function switchTab(mode) {
+      const isPdf = mode === "pdf";
+      pdfFrame.style.display = isPdf ? "block" : "none";
+      htmlFrame.style.display = isPdf ? "none" : "block";
+      el("tab-pdf").classList.toggle("active", isPdf);
+      el("tab-html").classList.toggle("active", !isPdf);
+    }
+
+    async function loadTemplates(selectId = null) {
+      const res = await fetch("/templates");
+      const items = await res.json();
+      tplSelect.innerHTML = "";
+      items.forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = t.id;
+        opt.textContent = `#${t.id} ${t.name}`;
+        tplSelect.append(opt);
+      });
+      if (!items.length) {
+        currentId = null;
+        tplName.value = "Новый шаблон";
+        quill.setContents([]);
+        renderFieldsInputs();
+        return;
+      }
+      const target = items.find((t) => t.id === (selectId ?? currentId)) || items[0];
+      selectTemplate(target);
+    }
+
+    function selectTemplate(t) {
+      currentId = t.id;
+      tplSelect.value = t.id;
+      tplName.value = t.name;
+      quill.setContents(quill.clipboard.convert({ html: t.html || "" }));
+      renderFieldsInputs();
+    }
+
+    async function saveTemplate() {
+      const payload = { name: tplName.value.trim() || "Без названия", html: quill.getSemanticHTML() };
+      const url = currentId ? `/templates/${currentId}` : "/templates";
+      const method = currentId ? "PUT" : "POST";
+      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const saved = await res.json();
+      setStatus(`Шаблон #${saved.id} сохранён`);
+      await loadTemplates(saved.id);
+      return saved.id;
+    }
+
+    async function showPreview() {
+      const id = await saveTemplate();
+      const qs = new URLSearchParams(collectParams()).toString();
+      const res = await fetch(`/preview/${id}?${qs}`);
+      htmlFrame.srcdoc = await res.text();
+      switchTab("html");
+      setStatus(`HTML превью #${id} обновлено`);
+    }
+
+    async function generatePdf() {
+      const id = await saveTemplate();
+      setStatus("Генерация PDF...");
+      const res = await fetch(`/render/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(collectParams())
+      });
+      if (!res.ok) {
+        setStatus("Ошибка генерации PDF");
+        return;
+      }
+      const blob = await res.blob();
+      if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
+      pdfBlobUrl = URL.createObjectURL(blob);
+      pdfFrame.src = pdfBlobUrl;
+      downloadLink.href = pdfBlobUrl;
+      downloadLink.download = `document_${id}.pdf`;
+      downloadLink.style.display = "inline";
+      switchTab("pdf");
+      setStatus(`PDF #${id} сгенерирован`);
+    }
+
+    quill.on("text-change", renderFieldsInputs);
+    tplSelect.addEventListener("change", async () => {
+      const res = await fetch(`/templates/${tplSelect.value}`);
+      if (res.ok) selectTemplate(await res.json());
+    });
+    el("btn-new").addEventListener("click", () => {
+      currentId = null;
+      tplName.value = "Новый шаблон";
+      quill.setContents(quill.clipboard.convert({ html: "<h2>Документ для {name}</h2><p>Значение: {value}</p>" }));
+      renderFieldsInputs();
+      setStatus("Режим создания нового шаблона");
+    });
+    el("btn-save").addEventListener("click", saveTemplate);
+    el("btn-del").addEventListener("click", async () => {
+      if (!currentId) return;
+      await fetch(`/templates/${currentId}`, { method: "DELETE" });
+      setStatus(`Шаблон #${currentId} удалён`);
+      currentId = null;
+      await loadTemplates();
+    });
+    el("btn-marker").addEventListener("click", () => {
+      const name = prompt("Имя маркера (латиница/цифры/_):", "value");
+      if (!name || !/^[a-zA-Z_]\w*$/.test(name)) return;
+      const range = quill.getSelection(true);
+      quill.insertText(range.index, `{${name}}`);
+    });
+    el("btn-preview").addEventListener("click", showPreview);
+    el("btn-render").addEventListener("click", generatePdf);
+    el("tab-pdf").addEventListener("click", () => switchTab("pdf"));
+    el("tab-html").addEventListener("click", () => switchTab("html"));
+
+    loadTemplates().then(generatePdf);
+  </script>
+</body>
+</html>
