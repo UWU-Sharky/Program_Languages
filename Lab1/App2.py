@@ -8,7 +8,7 @@ from google.genai import types
 app = FastAPI()
 
 API_KEY = os.getenv("GEMINI_API_KEY", "")
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
 MCP_URL = os.getenv("MCP_URL", "http://127.0.0.1:8002/mcp")
 
 SYSTEM_PROMPT = (

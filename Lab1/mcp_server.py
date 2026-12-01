@@ -6,7 +6,7 @@ import uvicorn
 app = FastAPI(title="MCP Markdown Server")
 MD_DIR = Path(__file__).parent / "md_files"
 MD_DIR.mkdir(exist_ok=True)
-
+ 
 TOOLS = [
     {
         "name": "list_md_files",
